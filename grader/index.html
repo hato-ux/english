@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>テスト採点</title>
+<meta name="theme-color" content="#18233a"><link rel="manifest" href="manifest.json">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="テスト採点">
+<link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap">
+<style>
+/* VOICE: 職員室の机。静かで正確、作業の邪魔をしない
+   IDEA: 赤ペンで丸付けした答案の束
+   PICTURE: 生徒ごとの○×が並ぶ採点面そのもの
+   COLOUR/TYPE: 白い紙・紺インク・赤ペン一色 / Zen Kaku Gothic New
+   LAYOUT: 試験名とタブ → 作業面。600px以下は縦積み */
+:root{color-scheme:light dark;--bg:light-dark(#fbfaf6,#13161b);--card:light-dark(#fff,#1b1f26);--ink:light-dark(#18233a,#e7eaf0);--mut:light-dark(#646d7e,#9aa3b2);--line:light-dark(#e3dfd5,#2b313b);--red:light-dark(#cf2e2a,#ff6d60);--redbg:light-dark(#fdebe8,#3b201e);--blue:light-dark(#1e4ea6,#91b5ff);--soft:light-dark(#f3f1ea,#22272f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Zen Kaku Gothic New","Hiragino Sans","Noto Sans JP",sans-serif;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+input,select,textarea{font-size:16px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+.btn{min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-weight:700}
+.btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.num{font-variant-numeric:tabular-nums}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>
+.top{background:var(--ink);color:var(--bg);padding:calc(18px + env(safe-area-inset-top)) max(4vw,14px,env(safe-area-inset-right)) 0 max(4vw,14px,env(safe-area-inset-left))}
+.login{position:fixed;inset:0;z-index:20;background:var(--bg);display:grid;place-items:center;padding:20px;overflow:auto}
+.lcard{width:min(420px,100%);display:grid;gap:12px}.lcard label{display:grid;gap:4px;font-weight:700}.lcard h2{font-size:32px}
+.lmark{width:72px;height:72px;border-radius:18px;background:var(--ink);display:grid;place-items:center}.lmark span{width:40px;height:40px;border:6px solid #ff6d60;border-radius:50%}
+.top .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;max-width:1100px;margin:0 auto}
+.top h1{font-size:15px;margin:0 8px 0 0;font-weight:700;opacity:.75}
+.top select,.top input{background:transparent;color:inherit;border-color:color-mix(in srgb,var(--bg) 30%,transparent)}
+.top select option{color:#18233a}
+.top .tname{flex:1 1 260px;font-size:clamp(22px,4vw,32px);font-weight:900;border:0;border-bottom:2px solid transparent;border-radius:0;padding:4px 0;line-height:1.15}
+.top .tname:focus{border-bottom-color:var(--red);outline:0}
+.top .tb{min-height:40px;padding:6px 12px;border-radius:8px;border:1px solid color-mix(in srgb,var(--bg) 30%,transparent);background:transparent;color:inherit;cursor:pointer;font-weight:700;font-size:14px}
+.top .tb.warn{background:var(--red);border-color:var(--red);color:#fff}
+.stat{font-size:13px;opacity:.7;width:100%;max-width:1100px;margin:6px auto 0}
+.tabs{display:flex;gap:4px;max-width:1100px;margin:14px auto 0}
+.tabs button{flex:1;min-height:48px;border:0;border-radius:12px 12px 0 0;background:transparent;color:inherit;opacity:.7;font-weight:700;font-size:16px;cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--bg);color:var(--ink);opacity:1}
+main{max-width:1100px;margin:0 auto;padding:20px max(4vw,14px) 60px}
+h2{font-size:22px;margin:0 0 6px;line-height:1.2}
+.note{color:var(--mut);font-size:14px;margin:4px 0 14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:16px}
+.flex{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+</style>
+<header class="top">
+  <div class="row">
+    <h1>テスト採点</h1>
+    <select id="tsel" aria-label="テストを選ぶ"></select>
+    <button class="tb" data-act="new">＋ 新規</button>
+    <button class="tb" data-act="dup">正答だけ複製</button>
+    <button class="tb" data-act="del" id="delbtn">削除</button>
+    <button class="tb" data-act="logout">ログアウト</button>
+  </div>
+  <div class="row" style="margin-top:8px"><input id="tname" class="tname" aria-label="テスト名" placeholder="テスト名"></div>
+  <div class="stat"><span id="stat">読み込み中…</span> <span id="who"></span></div>
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="key">① 正答・配点</button>
+    <button role="tab" data-tab="in">② 解答入力</button>
+    <button role="tab" data-tab="res">③ 結果・分析</button>
+  </nav>
+</header>
+
+<style>
+.ktable{width:100%;border-collapse:collapse}
+.ktable th{font-size:13px;color:var(--mut);text-align:left;font-weight:500;padding:4px 6px}
+.ktable td{padding:4px 6px;border-top:1px solid var(--line)}
+.ktable td:first-child{width:3em;font-weight:700;color:var(--red)}
+.ktable input[type=text]{width:100%}.ktable input[type=number]{width:5em;text-align:right}
+.ktable input[type=checkbox]{width:22px;height:22px;accent-color:var(--red)}
+.full{font-size:15px}.full b{font-size:28px;color:var(--red)}
+textarea{width:100%;min-height:70px}
+</style>
+<main id="main"></main>
+<div class="login" id="login" hidden><form class="lcard" id="lform">
+  <div class="lmark" aria-hidden="true"><span></span></div>
+  <h2>テスト採点</h2>
+  <p class="note" style="margin:0">ログインすると、携帯・iPad・パソコンで同じ採点データを使えます。データは本人だけが見られます。</p>
+  <label>メールアドレス<input type="email" id="lem" autocomplete="username" required></label>
+  <label>パスワード（6文字以上）<input type="password" id="lpw" autocomplete="current-password" minlength="6" required></label>
+  <div class="flex"><button class="btn pri" type="submit">ログイン</button><button class="btn" type="button" data-act="signup">新規登録</button></div>
+  <p class="msg" id="lmsg" style="margin:0"></p>
+</form></div>
+
+<style>
+.srow{border-top:1px solid var(--line);padding:12px 0}
+.sf{display:grid;grid-template-columns:4.2em 9em minmax(0,1fr) 4.5em 44px;gap:6px;align-items:center}
+.sf .ans{font-family:ui-monospace,Menlo,monospace;letter-spacing:.06em}
+.sc{font-weight:900;font-size:22px;text-align:right;color:var(--red)}
+.sc small{font-size:12px;color:var(--mut);font-weight:500}
+.x{min-height:44px;border:0;background:none;color:var(--mut);font-size:22px;cursor:pointer}
+.strip{display:flex;flex-wrap:wrap;gap:3px;margin-top:8px}
+.c{position:relative;width:40px;height:44px;border:1px solid var(--line);border-radius:6px;background:var(--card);display:grid;place-items:center;font-size:20px;font-weight:900;cursor:pointer;padding:0;line-height:1}
+.c small{position:absolute;top:2px;left:3px;font-size:10px;font-weight:500;color:var(--mut)}
+.c i{position:absolute;bottom:1px;right:3px;font-size:10px;font-style:normal;font-weight:500;color:var(--mut);max-width:34px;overflow:hidden;white-space:nowrap}
+.c.ok{color:var(--red)}
+.c.ng{color:var(--blue);background:var(--soft)}
+.c.na{color:var(--mut);background:var(--soft)}
+.c.ov::after{content:"";position:absolute;top:3px;right:3px;width:6px;height:6px;border-radius:50%;background:var(--red)}
+.c.man{width:64px;cursor:default;border-style:dashed}
+.c.man input{width:48px;padding:4px;text-align:center;font-size:16px;border:0;background:transparent;margin-top:8px}
+.legend{font-size:13px;color:var(--mut);display:flex;flex-wrap:wrap;gap:4px 14px}
+.fbtn{position:relative;overflow:hidden;display:inline-flex;align-items:center}
+.fbtn input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.prog{display:flex;gap:10px;align-items:center;margin-top:10px;font-weight:700}
+.prog::before{content:"";width:16px;height:16px;border:3px solid var(--line);border-top-color:var(--red);border-radius:50%;animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.msg{margin:10px 0 0;font-weight:700;color:var(--red)}
+.rv{display:grid;grid-template-columns:28px 64px 4.2em 9em minmax(0,1fr);gap:6px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.rv input[type=checkbox]{width:22px;height:22px;accent-color:var(--red)}
+.rv img{width:64px;height:64px;object-fit:cover;border-radius:6px;border:1px solid var(--line);cursor:zoom-in}
+.rv img.big{grid-column:1/-1;order:9;width:100%;height:auto;max-height:none;cursor:zoom-out}
+.rv.warn{background:var(--redbg);border-radius:8px;padding-inline:6px}
+.uns{grid-column:1/-1;color:var(--red);font-size:13px;margin:0;font-weight:700}
+.kchips{display:flex;flex-wrap:wrap;gap:4px;margin:10px 0}
+.kchips span{border:1px solid var(--line);border-radius:6px;padding:2px 8px;font-size:14px;background:var(--card)}
+.kchips b{color:var(--red);margin-right:4px}
+@media(max-width:600px){.rv{grid-template-columns:28px 56px 4em minmax(0,1fr)}.rv .ans{grid-column:1/-1;order:5}}
+details summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
+@media(max-width:600px){.sf{grid-template-columns:4em minmax(0,1fr) 4.2em 40px}.sf .ans{grid-column:1/-1;order:5}}
+</style>
+
+<style>
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:14px 0 18px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.kpi span{display:block;font-size:13px;color:var(--mut)}
+.kpi b{font-size:clamp(24px,4vw,32px);font-weight:900;line-height:1.1}
+.kpi.main{background:var(--ink);color:var(--bg);border-color:var(--ink)}.kpi.main span{color:inherit;opacity:.7}
+.hist{display:flex;align-items:flex-end;gap:4px;height:170px;padding-top:20px}
+.hist div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%}
+.hist em{font-style:normal;font-size:13px;font-weight:700}
+.hist span{width:100%;background:var(--ink);border-radius:4px 4px 0 0;min-height:2px}
+.hist div.me span{background:var(--red)}
+.hlab{display:flex;gap:4px}.hlab span{flex:1;text-align:center;font-size:11px;color:var(--mut)}
+.it{width:100%;border-collapse:collapse;font-size:15px}
+.it th{font-size:13px;color:var(--mut);font-weight:500;text-align:left;padding:6px}
+.it td{border-top:1px solid var(--line);padding:7px 6px;vertical-align:middle}
+.it td.r{text-align:right;white-space:nowrap}
+.bar{position:relative;height:10px;background:var(--soft);border-radius:5px;min-width:80px}
+.bar span{position:absolute;inset:0 auto 0 0;background:var(--ink);border-radius:5px}
+.flag td:first-child{color:var(--red);font-weight:900}.flag .bar span{background:var(--red)}
+.wa{font-size:13px;color:var(--mut)}
+.sorts{display:flex;gap:6px}.sorts .btn[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+@media(max-width:800px){.grid2{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-top:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start!important}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm=s=>String(s??'').normalize('NFKC').toLowerCase().replace(/[_\s]+/g,' ').trim();
+const mkid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const r1=x=>Math.round(x*10)/10;
+const LS='kg-grader-v1';
+let S={tests:[],cur:null},tab='in',sortBy='no',db=null,uid=null,cloud=false;
+let imp={items:[],imgs:[],busy:false,prog:'',msg:'',ctl:null},kimp=null,sampleFn=null,imgOK=false,maxImg=1;
+const T=()=>S.tests.find(t=>t.id===S.cur)||S.tests[0];
+
+function sample(){
+  const key='3 1 4 2 2 3 1 4 3 2 1 1 4 2 3'.split(' ');
+  const qs=key.map(a=>({a,p:4,m:false}));qs.push({a:'',p:20,m:true},{a:'',p:20,m:true});
+  const names=['青木 健太','石井 美咲','上田 翔','江口 さくら','岡本 大輝','加藤 結衣','木村 陸','小林 葵','佐藤 蓮','清水 陽菜'];
+  let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+  const st=names.map((name,k)=>{const skill=.45+k%5*.11+rnd()*.1;
+    const ans=key.map(a=>rnd()<skill?a:(rnd()<.12?'-':String(1+Math.floor(rnd()*4)))).join('');
+    return{id:mkid()+k,no:String(k+1),name,ans,man:{15:String(Math.round(20*Math.min(1,skill+.05))),16:String(Math.round(20*skill*.8))},ov:{}}});
+  return{id:mkid(),name:'2学期期末 英語コミュニケーションⅠ（サンプル）',qs,st,sample:true};
+}
+function blank(name){return{id:mkid(),name,qs:Array.from({length:20},()=>({a:'',p:5,m:false})),st:[],upd:0}}
+
+/* ---------- 採点 ---------- */
+const autoIdx=t=>t.qs.map((q,i)=>q.m?-1:i).filter(i=>i>=0);
+const keys=q=>String(q.a||'').split(/[\/／|]/).map(norm).filter(Boolean);
+const single=t=>autoIdx(t).every(i=>keys(t.qs[i]).every(k=>[...k].length<=1));
+const full=t=>t.qs.reduce((s,q)=>s+(+q.p||0),0);
+function parse(t,s){
+  s=String(s||'').normalize('NFKC').trim();if(!s)return[];
+  const arr=single(t)&&!/[\s,、，]/.test(s)?[...s]:s.split(/[\s,、，]+/);
+  return arr.map(x=>/^[-_ー－]$/.test(x)?'':x);
+}
+function grade(t,st){
+  const arr=parse(t,st.ans),ai=autoIdx(t);let total=0;const marks=[];
+  t.qs.forEach((q,i)=>{const p=+q.p||0;
+    if(q.m){const v=st.man?.[i];const pts=v===''||v==null?null:Math.max(0,Math.min(p,+v||0));total+=pts||0;marks.push({man:true,pts});return}
+    const resp=arr[ai.indexOf(i)]??'';let ok=resp!==''&&keys(q).includes(norm(resp));
+    if(st.ov&&st.ov[i]!=null)ok=!!st.ov[i];
+    const pts=ok?p:0;total+=pts;marks.push({ok,resp,pts});});
+  return{marks,total};
+}
+const taken=st=>String(st.ans||'').trim()!==''||Object.values(st.man||{}).some(v=>v!==''&&v!=null);
+
+/* ---------- 保存 ---------- */
+const setStat=s=>$('#stat').textContent=s;
+const SB_URL='https://uxwevkooivnepuzqzfdz.supabase.co',SB_KEY='sb_publishable_7Xb1Lv7dJNBYGE_ooFzzYw_dKfnzUAt';
+const OKMSG='同期済み（携帯・iPad・PCで共通）';
+let sb=null,user=null,dirty=new Set(),lastSync=0;
+const lsKey=()=>LS+'-'+(user?user.id:'guest');
+function lsSave(){try{localStorage.setItem(lsKey(),JSON.stringify({tests:S.tests,cur:S.cur,dirty:[...dirty]}))}catch(e){}}
+function lsLoad(){S={tests:[],cur:null};dirty=new Set();try{const v=JSON.parse(localStorage.getItem(lsKey())||'null');if(v&&Array.isArray(v.tests)){S={tests:v.tests,cur:v.cur};dirty=new Set(v.dirty||[])}}catch(e){}}
+const offMsg=()=>navigator.onLine?'同期に失敗しました（この端末には保存済み・あとで自動で同期）':'オフライン：この端末に保存し、つながったら同期します';
+const timers={},chains={};
+function push(t){
+  const body=JSON.parse(JSON.stringify(t));
+  chains[t.id]=(chains[t.id]||Promise.resolve()).then(async()=>{
+    const {error}=await sb.from('grader_tests').upsert({user_id:user.id,id:t.id,data:body,updated_at:new Date().toISOString()},{onConflict:'user_id,id'});
+    if(error)throw error;
+    const cur=S.tests.find(x=>x.id===t.id);if(!cur||(cur.upd||0)<=(body.upd||0)){dirty.delete(t.id);lsSave()}
+    setStat(OKMSG)}).catch(()=>setStat(offMsg()));
+}
+function save(t){
+  t.upd=Date.now();delete t.sample;dirty.add(t.id);lsSave();if(!sb||!user)return;
+  clearTimeout(timers[t.id]);setStat('保存中…');timers[t.id]=setTimeout(()=>push(t),700);
+}
+function remoteDel(id){dirty.delete(id);lsSave();if(sb&&user)sb.from('grader_tests').delete().eq('id',id).then(({error})=>{if(error)setStat(offMsg())})}
+async function sync(){
+  if(!sb||!user)return;lastSync=Date.now();
+  const {data,error}=await sb.from('grader_tests').select('id,data');
+  if(error){setStat(offMsg());return}
+  const remote=new Map(data.map(r=>[r.id,r.data])),out=[],pushes=[];
+  remote.forEach((r,id)=>{const l=S.tests.find(x=>x.id===id);if(l&&dirty.has(id)&&(l.upd||0)>=(r.upd||0)){out.push(l);pushes.push(l)}else out.push(r)});
+  S.tests.forEach(l=>{if(!remote.has(l.id)&&dirty.has(l.id)){out.push(l);pushes.push(l)}});
+  if(!out.length){const keep=S.tests.find(x=>x.sample);out.push(keep||sample())}
+  const cur=S.cur;S.tests=out;S.cur=out.some(x=>x.id===cur)?cur:out[0].id;
+  dirty=new Set([...dirty].filter(id=>out.some(x=>x.id===id)));lsSave();
+  const ae=document.activeElement;if(!ae||!/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName))render();
+  pushes.forEach(push);if(!pushes.length)setStat(OKMSG);
+}
+
+/* ---------- 描画 ---------- */
+function render(){
+  const t=T();S.cur=t.id;
+  $('#tsel').innerHTML=S.tests.map(x=>`<option value="${esc(x.id)}"${x.id===t.id?' selected':''}>${esc(x.name||'無題')}</option>`).join('');
+  if(document.activeElement!==$('#tname'))$('#tname').value=t.name||'';
+  document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===tab));
+  $('#main').innerHTML=tab==='key'?keyView(t):tab==='in'?inView(t):resView(t);
+}
+
+function keyView(t){
+  const fm=full(t);
+  return `<h2>正答と配点</h2><p class="note">別解は「/」で区切る（例: take/took）。大文字・小文字、全角・半角は区別しません。記述問題は「手動」にすると生徒ごとに点数を入力できます。</p>
+  <div class="card"><div class="flex" style="justify-content:space-between"><div class="full">満点 <b class="num" id="fm">${fm}</b> 点・${t.qs.length}問</div>
+  <div class="flex"><label>問題数 <input type="number" id="qn" min="1" max="200" value="${t.qs.length}" style="width:5em"></label>
+  <label>配点を一括 <input type="number" id="pall" min="0" placeholder="点" style="width:5em"></label><button class="btn" data-act="pall">適用</button></div></div></div>
+  <div class="card" id="kimp">${kimpInner()}</div>
+  <details class="card"><summary>正答をまとめて入力</summary><p class="note">「31422413」のように続けて、または空白・カンマ区切りで（例: 3 1 take/took 4）。自動採点の問題に先頭から入ります。</p>
+  <textarea id="bulk" placeholder="3142241331"></textarea><div class="flex" style="margin-top:8px"><button class="btn pri" data-act="bulk">反映する</button></div></details>
+  <div class="card scroll"><table class="ktable"><thead><tr><th>問</th><th>正答</th><th>配点</th><th>手動</th></tr></thead><tbody>
+  ${t.qs.map((q,i)=>`<tr data-q="${i}"><td>${i+1}</td><td><input type="text" data-k="a" value="${esc(q.a)}" ${q.m?'disabled placeholder="記述（手動採点）"':''} autocapitalize="off" spellcheck="false" aria-label="問${i+1}の正答"></td><td><input type="number" data-k="p" min="0" value="${esc(q.p)}" aria-label="問${i+1}の配点"></td><td><input type="checkbox" data-k="m"${q.m?' checked':''} aria-label="問${i+1}を手動採点"></td></tr>`).join('')}
+  </tbody></table></div>`;
+}
+
+function inView(t){
+  const n=autoIdx(t).length,sg=single(t);
+  const ph=sg?'続けて入力 例: 3142…（無回答は -）':'空白区切り 例: 3 take 4 …';
+  return `<h2>解答入力</h2><p class="note">自動採点の${n}問分を順に入力するとその場で丸付けされます。Enterで次の生徒へ。○×をタップすると正誤を手動で反転（赤い点＝修正済み）。</p>
+  <div class="card" id="imp">${impInner(t)}</div>
+  <div class="legend"><span><b style="color:var(--red)">○</b> 正解</span><span><b style="color:var(--blue)">×</b> 不正解</span><span>– 無回答</span><span>点線枠＝手動採点の得点を入力</span></div>
+  <div class="card" style="margin-top:10px" id="rows">${t.st.map(st=>rowHTML(t,st,ph)).join('')||'<p class="note">まだ生徒がいません。下のボタンか貼り付けで追加してください。</p>'}
+  <div class="flex" style="margin-top:12px"><button class="btn pri" data-act="addst">＋ 生徒を追加</button></div></div>
+  <details class="card"><summary>Excel・名簿から貼り付け</summary><p class="note">1行に「番号 ⇥ 氏名 ⇥ 解答…」。解答は1セルにまとめても、1問1セルでも可。同じ番号の生徒は上書きします。</p>
+  <textarea id="paste" placeholder="1	青木 健太	3142…"></textarea><div class="flex" style="margin-top:8px"><button class="btn pri" data-act="paste">取り込む</button></div></details>`;
+}
+function rowHTML(t,st,ph){
+  const g=grade(t,st);
+  return `<div class="srow" data-sid="${esc(st.id)}"><div class="sf">
+  <input class="no num" data-f="no" value="${esc(st.no)}" aria-label="番号" placeholder="番号">
+  <input data-f="name" value="${esc(st.name)}" placeholder="氏名" aria-label="氏名">
+  <input class="ans" data-f="ans" value="${esc(st.ans)}" placeholder="${esc(ph)}" aria-label="解答" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="next">
+  <span class="sc num">${scoreHTML(t,st,g)}</span><button class="x" data-act="delst" aria-label="この生徒を削除">×</button></div>
+  <div class="strip">${stripHTML(t,st,g)}</div></div>`;
+}
+const scoreHTML=(t,st,g)=>taken(st)?`${g.total}<small>/${full(t)}</small>`:'<small>未入力</small>';
+function stripHTML(t,st,g){
+  return t.qs.map((q,i)=>{const m=g.marks[i];
+    if(q.m)return `<label class="c man"><small>${i+1}</small><input type="number" inputmode="numeric" data-f="man" data-q="${i}" min="0" max="${esc(q.p)}" value="${esc(st.man?.[i]??'')}" aria-label="問${i+1}の得点（${esc(q.p)}点満点）"></label>`;
+    const cls=m.ok?'ok':m.resp===''?'na':'ng',ov=st.ov&&st.ov[i]!=null?' ov':'';
+    return `<button class="c ${cls}${ov}" data-act="ov" data-q="${i}" title="問${i+1}: ${esc(m.resp||'無回答')}"><small>${i+1}</small>${m.ok?'○':m.resp===''?'–':'×'}<i>${esc(m.resp)}</i></button>`}).join('');
+}
+
+function analyze(t){
+  const rows=t.st.filter(taken).map(st=>({st,g:grade(t,st)}));
+  const n=rows.length,fm=full(t)||1,xs=rows.map(r=>r.g.total);
+  const mean=n?xs.reduce((a,b)=>a+b,0)/n:0,sd=n?Math.sqrt(xs.reduce((a,b)=>a+(b-mean)**2,0)/n):0;
+  const sorted=[...xs].sort((a,b)=>a-b),med=n?(n%2?sorted[(n-1)/2]:(sorted[n/2-1]+sorted[n/2])/2):0;
+  rows.forEach(r=>{r.rank=1+xs.filter(x=>x>r.g.total).length;r.dev=sd?50+10*(r.g.total-mean)/sd:50});
+  const byScore=[...rows].sort((a,b)=>b.g.total-a.g.total),gs=Math.max(1,Math.round(n*.27));
+  const items=t.qs.map((q,i)=>{const p=+q.p||0;
+    const rate=rs=>rs.length?(q.m?rs.reduce((s,r)=>s+(r.g.marks[i].pts||0),0)/(rs.length*(p||1)):rs.filter(r=>r.g.marks[i].ok).length/rs.length):0;
+    const wrong={};if(!q.m)rows.forEach(r=>{const m=r.g.marks[i];if(!m.ok){const k=m.resp===''?'無回答':norm(m.resp);wrong[k]=(wrong[k]||0)+1}});
+    return{i,q,rate:rate(rows),disc:n>=4?rate(byScore.slice(0,gs))-rate(byScore.slice(-gs)):null,
+      wrong:Object.entries(wrong).sort((a,b)=>b[1]-a[1]).slice(0,3)}});
+  const low=[...items].sort((a,b)=>a.rate-b.rate).slice(0,Math.min(3,items.length)).map(x=>x.i);
+  return{rows,n,fm,mean,sd,med,hi:n?sorted[n-1]:0,lo:n?sorted[0]:0,items,low};
+}
+function resView(t){
+  const A=analyze(t),skip=t.st.length-A.n;
+  if(!A.n)return `<h2>結果・分析</h2><p class="note">解答が入力された生徒がまだいません。②で入力すると、ここに集計が出ます。</p>`;
+  const bins=Array(10).fill(0);A.rows.forEach(r=>bins[Math.min(9,Math.floor(r.g.total/A.fm*10))]++);
+  const bmax=Math.max(...bins,1),mb=Math.min(9,Math.floor(A.mean/A.fm*10));
+  const list=[...A.rows].sort(sortBy==='score'?(a,b)=>b.g.total-a.g.total:(a,b)=>(parseFloat(a.st.no)||0)-(parseFloat(b.st.no)||0));
+  return `<h2>平均 ${r1(A.mean)}点（${A.fm}点満点・得点率${Math.round(A.mean/A.fm*100)}%）</h2>
+  <p class="note">${A.n}人分を集計${skip?`（未入力${skip}人は除外）`:''}。正答率の低い問題は赤で示しています。</p>
+  <div class="kpis num"><div class="kpi main"><span>平均点</span><b>${r1(A.mean)}</b></div><div class="kpi"><span>最高点</span><b>${A.hi}</b></div><div class="kpi"><span>最低点</span><b>${A.lo}</b></div><div class="kpi"><span>中央値</span><b>${r1(A.med)}</b></div><div class="kpi"><span>標準偏差</span><b>${r1(A.sd)}</b></div></div>
+  <div class="grid2"><div class="card"><b>得点分布</b><span class="note">（得点率10%刻み・赤は平均点の帯）</span>
+  <div class="hist num">${bins.map((c,k)=>`<div class="${k===mb?'me':''}"><em>${c||''}</em><span style="height:${c/bmax*100}%"></span></div>`).join('')}</div>
+  <div class="hlab">${bins.map((_,k)=>`<span>${k*10}</span>`).join('')}</div></div>
+  <div class="card"><div class="flex" style="justify-content:space-between"><b>成績一覧</b><div class="sorts"><button class="btn" data-act="sort" data-s="no" aria-pressed="${sortBy==='no'}">番号順</button><button class="btn" data-act="sort" data-s="score" aria-pressed="${sortBy==='score'}">得点順</button></div></div>
+  <div class="scroll" style="max-height:420px;overflow-y:auto"><table class="it stack num"><thead><tr><th>番号</th><th>氏名</th><th>得点</th><th>順位</th><th>偏差値</th></tr></thead><tbody>
+  ${list.map(r=>`<tr><td>${esc(r.st.no)}</td><td>${esc(r.st.name||'—')}</td><td class="r"><b>${r.g.total}</b></td><td class="r">${r.rank}</td><td class="r">${r1(r.dev)}</td></tr>`).join('')}</tbody></table></div></div></div>
+  <div class="card"><b>設問分析</b><p class="note">識別度＝上位27%と下位27%の正答率の差。0.2未満は「できる生徒も間違えた／誰でも解けた」問題の可能性があります。</p>
+  <div class="scroll"><table class="it stack num"><thead><tr><th>問</th><th>正答</th><th>正答率</th><th></th><th>識別度</th><th>主な誤答（人数）</th></tr></thead><tbody>
+  ${A.items.map(x=>`<tr class="${A.low.includes(x.i)?'flag':''}"><td>${x.i+1}</td><td>${x.q.m?'<span class="wa">記述</span>':esc(x.q.a)}</td><td class="r">${Math.round(x.rate*100)}%</td><td><div class="bar"><span style="width:${x.rate*100}%"></span></div></td><td class="r">${x.disc==null?'—':x.disc.toFixed(2)}</td><td class="wa">${x.q.m?'平均 '+r1(x.rate*(+x.q.p||0))+'点':x.wrong.map(([k,c])=>esc(k)+'（'+c+'）').join('、')||'—'}</td></tr>`).join('')}</tbody></table></div></div>
+  <div class="card"><b>Excelへ貼り付け</b><p class="note">コピーしてExcelやスプレッドシートのセルにそのまま貼り付けできます。</p>
+  <div class="flex"><button class="btn pri" data-act="cp" data-w="st">成績一覧（問題別得点つき）をコピー</button><button class="btn" data-act="cp" data-w="it">設問分析をコピー</button></div>
+  <textarea id="cpout" readonly hidden style="margin-top:10px;min-height:120px"></textarea></div>`;
+}
+function tsv(t,w){
+  const A=analyze(t);
+  if(w==='it')return[['問','正答','配点','正答率','識別度','主な誤答'],...A.items.map(x=>[x.i+1,x.q.m?'記述':x.q.a,x.q.p,Math.round(x.rate*100)+'%',x.disc==null?'':x.disc.toFixed(2),x.wrong.map(([k,c])=>k+'('+c+')').join(' ')])].map(r=>r.join('\t')).join('\n');
+  const m=new Map(A.rows.map(r=>[r.st.id,r]));
+  return[['番号','氏名',...t.qs.map((_,i)=>'問'+(i+1)),'合計','順位','偏差値'],...t.st.map(st=>{const r=m.get(st.id);
+    return r?[st.no,st.name,...r.g.marks.map(k=>k.pts??''),r.g.total,r.rank,r1(r.dev)]:[st.no,st.name,...t.qs.map(()=>''),'未受験','','']})].map(r=>r.join('\t')).join('\n');
+}
+
+/* ---------- 写真・Excel 読み込み ---------- */
+const emsg=e=>({not_granted:'Claudeの利用が許可されなかったため読み取れません',sampling_disabled:'このアカウントでは写真の読み取りを使えません',rate_limited:'利用上限に達しました。少し時間をおいてお試しください',image_rejected:'画像を読み込めませんでした（JPEG・PNG、1枚20MBまで）',invalid_json:'読み取り結果を解釈できませんでした。もう一度お試しください',refused:'この画像は読み取れませんでした',session_expired:'再ログインが必要です',cancelled:'中止しました',images_unavailable:'この画面では写真を送れません'}[e&&e.code]||'読み取りに失敗しました。もう一度お試しください');
+function impInner(t){
+  const n=autoIdx(t).length;
+  const head=`<b>写真・Excelから読み込む</b><p class="note">${imgOK?'答案の写真（1枚に1人分がおすすめ・複数枚可）をClaudeが読み取ります。':'写真の読み取りはClaude版（claude.aiで開く採点アプリ）で使えます。'}Excel・CSVはA列=番号、B列=氏名、C列以降=自動採点${n}問の解答（1セルにまとめても可）。取り込む前に確認できます。</p>
+  <div class="flex">${imgOK?'<label class="btn pri fbtn">写真を選ぶ<input type="file" id="fimg" accept="image/*" multiple></label>':''}<label class="btn fbtn">Excel・CSVを選ぶ<input type="file" id="fxls" accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"></label></div>`;
+  const busy=imp.busy?`<div class="flex"><span class="prog">${esc(imp.prog)}</span>${imp.ctl?'<button class="btn" data-act="impstop">中止</button>':''}</div>`:'';
+  const msg=imp.msg?`<p class="msg">${esc(imp.msg)}</p>`:'';
+  if(!imp.items.length)return head+busy+msg;
+  const warn=imp.items.filter(x=>x.unsure.length).length;
+  return head+busy+msg+`<div style="margin-top:14px"><b>読み取り結果（${imp.items.length}人）</b><p class="note">内容を確認・修正してから追加してください。${warn?`<b style="color:var(--red)">要確認 ${warn}人</b>（読み取りに自信がない問題あり）。`:''}写真をタップすると拡大します。同じ番号の生徒は上書きされます。</p>
+  ${imp.items.map((x,k)=>`<div class="rv${x.unsure.length?' warn':''}" data-ix="${k}"><input type="checkbox" data-iv="inc"${x.inc?' checked':''} aria-label="追加する">
+  ${x.img>=0&&imp.imgs[x.img]?`<img src="${esc(imp.imgs[x.img])}" data-act="thumb" alt="答案${x.img+1}">`:'<span></span>'}
+  <input class="num" data-iv="no" value="${esc(x.no)}" placeholder="番号" aria-label="番号"><input data-iv="name" value="${esc(x.name)}" placeholder="氏名" aria-label="氏名">
+  <input class="ans" data-iv="ans" value="${esc(x.ans)}" aria-label="解答" autocomplete="off" autocapitalize="off" spellcheck="false" style="font-family:ui-monospace,Menlo,monospace">
+  ${x.unsure.length?`<p class="uns">要確認：${x.unsure.map(q=>'問'+esc(q)).join('・')}</p>`:''}</div>`).join('')}
+  <div class="flex" style="margin-top:12px"><button class="btn pri" data-act="impadd">チェックした生徒を追加</button><button class="btn" data-act="impclr">破棄</button></div></div>`;
+}
+const renderImp=()=>{const el=$('#imp');if(el)el.innerHTML=impInner(T())};
+function kimpInner(){
+  if(!imgOK)return `<b>正答表の写真から読む</b><p class="note">写真の読み取りはClaude版で使えます。Excelの行をコピーして下の「まとめて入力」に貼り付けることもできます。</p>`;
+  let h=`<b>正答表の写真から読む</b><p class="note">模範解答や正答表の写真から、正答と配点を読み取ります。</p><label class="btn fbtn">正答表の写真を選ぶ<input type="file" id="fkey" accept="image/*"></label>`;
+  if(kimp?.busy)h+=`<div class="prog">読み取り中…（30秒ほどかかります）</div>`;
+  if(kimp?.msg)h+=`<p class="msg">${esc(kimp.msg)}</p>`;
+  if(kimp?.qs)h+=`<p class="note" style="margin-top:12px">${kimp.qs.length}問を読み取りました。反映すると今の正答・配点を置き換えます（入力済みの生徒の解答は残ります）。</p>
+    <div class="kchips num">${kimp.qs.map((q,i)=>`<span><b>${i+1}</b>${q.m?'記述':esc(q.a||'？')}${q.p!=null?`（${esc(q.p)}点）`:''}</span>`).join('')}</div>
+    <div class="flex"><button class="btn pri" data-act="kapply">反映する</button><button class="btn" data-act="kclr">やめる</button></div>`;
+  return h;
+}
+const renderKimp=()=>{const el=$('#kimp');if(el)el.innerHTML=kimpInner()};
+function toJpeg(f){return new Promise(res=>{const u=URL.createObjectURL(f),im=new Image();
+  im.onload=()=>{try{const s=Math.min(1,2400/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');
+    c.width=Math.round(im.naturalWidth*s);c.height=Math.round(im.naturalHeight*s);c.getContext('2d').drawImage(im,0,0,c.width,c.height);
+    URL.revokeObjectURL(u);c.toBlob(b=>res(b||f),'image/jpeg',.9)}catch(e){URL.revokeObjectURL(u);res(f)}};
+  im.onerror=()=>{URL.revokeObjectURL(u);res(f)};im.src=u})}
+function photoPrompt(t,k){
+  const ai=autoIdx(t),sg=single(t),mq=t.qs.map((q,i)=>q.m?i+1:0).filter(Boolean);
+  const chars=sg?[...new Set(ai.flatMap(i=>keys(t.qs[i])))].sort().join('、'):'';
+  return `あなたは高校の先生の採点を手伝っています。添付の画像${k}枚は、テストの解答用紙（1枚に生徒1人分）か、複数の生徒の解答を書いた一覧表です。
+読み取る問題：問${ai.map(i=>i+1).join('、')}（計${ai.length}問）。${sg?`各解答は1文字の記号です（このテストで使われる記号の例：${chars}）。`:'解答は記号または英単語・語句です。'}
+ルール：
+- 書かれている通りに読み取る。正誤を判断したり、推測で直したりしない。消した跡は無視して最終的な解答を読む。
+- 空欄・判読できない解答は ""（空文字）。読み取りに少しでも自信がない問題は、その問題番号を unsure に入れる。
+- 生徒の番号（出席番号）と氏名が書かれていれば読む。読めなければ ""。
+- ${mq.length?`問${mq.join('、')}は記述問題。答案に採点済みの得点が書き込まれていれば manual に {"問題番号": 点数} で入れ、なければ manual は {}。`:'manual は {}。'}
+- img は何枚目の画像か（1始まり）。一覧表なら全員分を出す。
+出力は次の形のJSONだけ。answers は必ず${ai.length}個、問${ai[0]+1}から順に並べる：
+{"students":[{"img":1,"no":"12","name":"青木 健太","answers":[${ai.slice(0,3).map(()=>'"…"').join(',')},…],"unsure":[${ai[0]+1}],"manual":{}}]}`;
+}
+async function readPhotos(files){
+  const t=T();files=[...files];if(!files.length||!sampleFn)return;
+  imp.busy=true;imp.msg='';imp.ctl=new AbortController();const sig=imp.ctl.signal;
+  const ai=autoIdx(t),n=ai.length,sg=single(t);let found=0;
+  try{
+    for(let b=0;b<files.length;b+=maxImg){
+      const batch=files.slice(b,b+maxImg);
+      imp.prog=`写真を読み取り中…（${Math.min(b+batch.length,files.length)}/${files.length}枚・1回30秒〜1分ほど）`;renderImp();
+      const blobs=[];for(const f of batch)blobs.push(await toJpeg(f));
+      const base=imp.imgs.length;blobs.forEach(x=>imp.imgs.push(URL.createObjectURL(x)));
+      const res=await sampleFn.json(photoPrompt(t,batch.length),{images:blobs,signal:sig,modelTier:'complex'});
+      (Array.isArray(res?.students)?res.students:[]).forEach(s=>{
+        let a=(Array.isArray(s.answers)?s.answers:[]).map(x=>String(x??'').normalize('NFKC').trim()).slice(0,n);while(a.length<n)a.push('');
+        const ans=sg?a.map(x=>x===''?'-':[...x][0]).join(''):a.map(x=>x===''?'-':x.replace(/\s+/g,'_')).join(' ');
+        const man={};if(s.manual&&typeof s.manual==='object')for(const[k,v]of Object.entries(s.manual)){const qi=parseInt(k)-1;if(t.qs[qi]?.m&&v!==''&&v!=null&&isFinite(+v))man[qi]=String(+v)}
+        const unsure=(Array.isArray(s.unsure)?s.unsure:[]).map(Number).filter(q=>Number.isInteger(q)&&q>0&&q<=t.qs.length);
+        imp.items.push({no:String(s.no??'').trim(),name:String(s.name??'').trim(),ans,unsure,man,img:base+Math.max(0,Math.min(batch.length-1,(parseInt(s.img)||1)-1)),inc:true});found++;
+      });
+    }
+    if(!found)imp.msg='解答を見つけられませんでした。明るい場所で、用紙全体が写るように撮り直してください。';
+  }catch(e){imp.msg=emsg(e)}
+  imp.busy=false;imp.prog='';imp.ctl=null;renderImp();
+}
+let xp=null;
+const loadXLSX=()=>xp||(xp=new Promise((ok,ng)=>{if(window.XLSX)return ok(window.XLSX);const s=document.createElement('script');
+  s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=()=>window.XLSX?ok(window.XLSX):ng();s.onerror=()=>{xp=null;ng()};document.head.append(s)}));
+async function readSheet(f){
+  imp.busy=true;imp.msg='';imp.prog='ファイルを読み込み中…';renderImp();let c=0;
+  try{
+    const X=await loadXLSX(),buf=await f.arrayBuffer();let wb;
+    if(/\.csv$/i.test(f.name)||f.type==='text/csv'){let s;try{s=new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch(e){s=new TextDecoder('shift_jis').decode(buf)}
+      wb=X.read(s.replace(/^﻿/,''),{type:'string',raw:true})}else wb=X.read(buf,{type:'array'});
+    const rows=X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:'',raw:false});
+    rows.forEach(r=>{r=r.map(v=>String(v??'').normalize('NFKC').trim());if(!r[0]&&!r[1])return;
+      if(/番号|出席|氏名|名前/.test(r[0]+r[1])||/^no\.?$/i.test(r[0]))return;
+      const rest=r.slice(2);while(rest.length&&rest.at(-1)==='')rest.pop();
+      const ans=rest.length>1?rest.map(x=>x===''?'-':x.replace(/\s+/g,'_')).join(' '):(rest[0]||'');
+      imp.items.push({no:r[0],name:r[1],ans,unsure:[],man:{},img:-1,inc:true});c++});
+    if(!c)imp.msg='読み込める行がありませんでした（A列=番号、B列=氏名、C列以降=解答）';
+  }catch(e){imp.msg='ファイルを読み込めませんでした。.xlsx・.xls・.csv のいずれかを選んでください'}
+  imp.busy=false;imp.prog='';renderImp();
+}
+async function readKeyPhoto(f){
+  if(!f||!sampleFn)return;kimp={busy:true};renderKimp();
+  try{
+    const r=await sampleFn.json(`添付画像はテストの正答表（模範解答）です。問題ごとの正答と、書かれていれば配点を読み取ってください。
+- 問題番号の順に並べる。別解が併記されていれば "/" で区切る（例 "take/took"）。
+- 記号・単語・短い語句の正答はそのまま a に入れる。文章で答える記述問題は a を "" にして m を true。
+- 配点が書かれていなければ p は null。
+出力は次の形のJSONだけ：{"questions":[{"no":1,"a":"3","p":2,"m":false}]}`,{images:[await toJpeg(f)],modelTier:'complex'});
+    const qs=(Array.isArray(r?.questions)?r.questions:[]).map(q=>({a:String(q.a??'').normalize('NFKC').trim(),p:q.p==null||q.p===''||!isFinite(+q.p)?null:+q.p,m:!!q.m}));
+    kimp=qs.length?{qs}:{msg:'正答を見つけられませんでした。表全体が写るように撮り直してください。'};
+  }catch(e){kimp={msg:emsg(e)}}
+  renderKimp();
+}
+
+/* ---------- 操作 ---------- */
+function refreshRow(t,st,row,strip){
+  const g=grade(t,st);row.querySelector('.sc').innerHTML=scoreHTML(t,st,g);
+  if(strip)row.querySelector('.strip').innerHTML=stripHTML(t,st,g);
+}
+document.addEventListener('input',e=>{
+  const el=e.target,t=T();
+  if(el.dataset.iv){const x=imp.items[+el.closest('[data-ix]').dataset.ix];if(x)x[el.dataset.iv]=el.type==='checkbox'?el.checked:el.value;return}
+  if(el.id==='tname'){t.name=el.value;save(t);const o=$('#tsel').selectedOptions[0];if(o)o.textContent=el.value||'無題';return}
+  const kr=el.closest('[data-q]');
+  if(el.dataset.k&&kr){const q=t.qs[+kr.dataset.q];
+    if(el.dataset.k==='a')q.a=el.value;else if(el.dataset.k==='p')q.p=el.value===''?0:+el.value;else{q.m=el.checked;render()}
+    const fm=$('#fm');if(fm)fm.textContent=full(t);save(t);return}
+  const row=el.closest('.srow');if(!row)return;const st=t.st.find(s=>s.id===row.dataset.sid);if(!st)return;
+  const f=el.dataset.f;
+  if(f==='man'){st.man=st.man||{};st.man[el.dataset.q]=el.value;refreshRow(t,st,row,false)}
+  else{st[f]=el.value;if(f==='ans'){st.ov={};refreshRow(t,st,row,true)}}
+  save(t);
+});
+document.addEventListener('change',e=>{
+  const t=T(),id=e.target.id;
+  if(id==='fimg'||id==='fxls'||id==='fkey'){const fs=[...e.target.files];e.target.value='';
+    if(id==='fimg')readPhotos(fs);else if(id==='fxls'){if(fs[0])readSheet(fs[0])}else readKeyPhoto(fs[0]);return}
+  if(e.target.id==='tsel'){S.cur=e.target.value;lsSave();render()}
+  if(e.target.id==='qn'){const n=Math.max(1,Math.min(200,+e.target.value||1));while(t.qs.length<n)t.qs.push({a:'',p:t.qs.at(-1)?.p??5,m:false});t.qs.length=n;save(t);render()}
+});
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Enter'||!e.target.classList.contains('ans')||!e.target.closest('.srow')||e.isComposing)return;
+  e.preventDefault();const rows=[...document.querySelectorAll('.srow')],k=rows.indexOf(e.target.closest('.srow'));
+  if(k<rows.length-1)rows[k+1].querySelector('.ans').focus();else addStudent(true);
+});
+function addStudent(focus){
+  const t=T(),last=t.st.at(-1),n=parseInt(last?.no);
+  t.st.push({id:mkid(),no:isNaN(n)?String(t.st.length+1):String(n+1),name:'',ans:'',man:{},ov:{}});save(t);render();
+  if(focus){const r=[...document.querySelectorAll('.srow')].at(-1);r?.querySelector(t.st.at(-1).name?'.ans':'[data-f=name]').focus();r?.scrollIntoView({block:'center'})}
+}
+let delArm=0;
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-tab],[data-act]');if(!b)return;const t=T();
+  if(b.dataset.tab){tab=b.dataset.tab;render();return}
+  const a=b.dataset.act;
+  if(a==='new'){const n=blank('新しいテスト');S.tests.push(n);S.cur=n.id;tab='key';save(n);render();$('#tname').select()}
+  else if(a==='dup'){const n={id:mkid(),name:(t.name||'無題')+'（別クラス）',qs:JSON.parse(JSON.stringify(t.qs)),st:[]};S.tests.push(n);S.cur=n.id;tab='in';save(n);render()}
+  else if(a==='del'){
+    if(Date.now()-delArm>4000){delArm=Date.now();b.textContent='もう一度押すと削除';b.classList.add('warn');setTimeout(()=>{b.textContent='削除';b.classList.remove('warn')},4000);return}
+    delArm=0;S.tests=S.tests.filter(x=>x!==t);remoteDel(t.id);
+    if(!S.tests.length)S.tests.push(blank('新しいテスト'));S.cur=S.tests[0].id;lsSave();b.textContent='削除';b.classList.remove('warn');render()}
+  else if(a==='pall'){const v=$('#pall').value;if(v==='')return;t.qs.forEach(q=>{if(!q.m)q.p=+v});save(t);render()}
+  else if(a==='bulk'){const s=$('#bulk').value.normalize('NFKC').trim();if(!s)return;
+    const arr=/[\s,、，]/.test(s)?s.split(/[\s,、，]+/):[...s];const ai=autoIdx(t);
+    while(ai.length<arr.length){t.qs.push({a:'',p:t.qs.at(-1)?.p??5,m:false});ai.push(t.qs.length-1)}
+    arr.forEach((x,k)=>t.qs[ai[k]].a=x);save(t);render()}
+  else if(a==='addst')addStudent(true);
+  else if(a==='delst'){const id=b.closest('.srow').dataset.sid;t.st=t.st.filter(s=>s.id!==id);save(t);render()}
+  else if(a==='ov'){const row=b.closest('.srow'),st=t.st.find(s=>s.id===row.dataset.sid),i=b.dataset.q;st.ov=st.ov||{};
+    if(st.ov[i]!=null)delete st.ov[i];else{const g=grade(t,st);st.ov[i]=g.marks[i].ok?0:1}
+    refreshRow(t,st,row,true);save(t)}
+  else if(a==='paste'){const lines=$('#paste').value.split(/\r?\n/).filter(l=>l.trim());
+    lines.forEach(l=>{let c=l.split('\t');if(c.length<2)c=l.split(/[,，]/);c=c.map(x=>x.trim());
+      const rest=c.slice(2),ans=rest.length>1?rest.map(x=>x===''?'-':x).join(' '):(rest[0]||'');
+      const ex=t.st.find(s=>s.no!==''&&s.no===c[0]);
+      if(ex){if(c[1])ex.name=c[1];if(ans){ex.ans=ans;ex.ov={}}}else t.st.push({id:mkid(),no:c[0]||'',name:c[1]||'',ans,man:{},ov:{}})});
+    save(t);render()}
+  else if(a==='thumb')b.classList.toggle('big');
+  else if(a==='impstop')imp.ctl?.abort();
+  else if(a==='impclr'){imp.imgs.forEach(u=>URL.revokeObjectURL(u));imp={items:[],imgs:[],busy:imp.busy,prog:imp.prog,msg:'',ctl:imp.ctl};renderImp()}
+  else if(a==='impadd'){let c=0;
+    imp.items.filter(x=>x.inc).forEach(x=>{const no=String(x.no).trim(),ex=no&&t.st.find(s=>String(s.no).trim()===no);
+      if(ex){if(x.name)ex.name=x.name;ex.ans=x.ans;ex.ov={};ex.man={...(ex.man||{}),...x.man}}
+      else t.st.push({id:mkid(),no,name:x.name,ans:x.ans,man:{...x.man},ov:{}});c++});
+    imp.imgs.forEach(u=>URL.revokeObjectURL(u));imp={items:[],imgs:[],busy:false,prog:'',msg:c+'人分を追加しました',ctl:null};save(t);render()}
+  else if(a==='kapply'){const dp=t.qs.find(q=>!q.m)?.p??5;t.qs=kimp.qs.map(q=>({a:q.m?'':q.a,p:q.p??dp,m:q.m}));kimp=null;save(t);render()}
+  else if(a==='kclr'){kimp=null;renderKimp()}
+  else if(a==='sort'){sortBy=b.dataset.s;render()}
+  else if(a==='cp'){const txt=tsv(t,b.dataset.w),out=$('#cpout'),old=b.textContent;
+    const show=()=>{out.hidden=false;out.value=txt;out.select()};
+    try{navigator.clipboard.writeText(txt).then(()=>{b.textContent='コピーしました';setTimeout(()=>b.textContent=old,1800)},show)}catch(err){show()}}
+});
+
+/* ---------- 起動 ---------- */
+const lmsg=s=>$('#lmsg').textContent=s;
+function showLogin(){$('#login').hidden=false;$('#who').textContent='';setTimeout(()=>$('#lem').focus(),50)}
+async function enter(u){
+  user=u;$('#login').hidden=true;$('#who').textContent='｜'+(u.email||'');
+  lsLoad();if(!S.tests.length){const s=sample();S.tests=[s];S.cur=s.id}
+  render();setStat('同期中…');await sync();
+}
+const jaErr=m=>/Invalid login/i.test(m)?'メールアドレスかパスワードが違います':/not confirmed/i.test(m)?'確認メールのリンクを押してからログインしてください':/already registered/i.test(m)?'このメールアドレスは登録済みです。ログインしてください':/Signups not allowed/i.test(m)?'新規登録が無効になっています（Supabaseの設定で有効にしてください）':/Password should be/i.test(m)?'パスワードは6文字以上にしてください':/fetch|network/i.test(m)?'通信できませんでした':'エラー：'+m;
+$('#lform').addEventListener('submit',async e=>{
+  e.preventDefault();if(!sb)return;lmsg('ログイン中…');
+  const {data,error}=await sb.auth.signInWithPassword({email:$('#lem').value.trim(),password:$('#lpw').value});
+  if(error){lmsg(jaErr(error.message));return}lmsg('');enter(data.user);
+});
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-act=signup],[data-act=logout]');if(!b||!sb)return;
+  if(b.dataset.act==='logout'){await sb.auth.signOut().catch(()=>{});user=null;S={tests:[],cur:null};$('#main').innerHTML='';showLogin();return}
+  const em=$('#lem').value.trim(),pw=$('#lpw').value;
+  if(!em||pw.length<6){lmsg('メールアドレスと6文字以上のパスワードを入れてください');return}
+  lmsg('登録中…');
+  const {data,error}=await sb.auth.signUp({email:em,password:pw,options:{emailRedirectTo:location.href.split('#')[0]}});
+  if(error){lmsg(jaErr(error.message));return}
+  if(data.session){lmsg('');enter(data.user)}else lmsg('確認メールを送りました。メールのリンクを押してから、ここでログインしてください');
+});
+window.addEventListener('online',()=>sync());
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&Date.now()-lastSync>15000)sync()});
+(async()=>{
+  if(!window.supabase){setStat('読み込みに失敗しました。通信を確認して開き直してください');return}
+  sb=supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true,storageKey:'kg-grader-auth'}});
+  const {data}=await sb.auth.getSession();
+  if(data.session)enter(data.session.user);else showLogin();
+})();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body></html>
