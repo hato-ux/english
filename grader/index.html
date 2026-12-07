@@ -624,7 +624,7 @@ if(!code){code=newCode();try{localStorage.setItem(CK,code)}catch(e){}}
 render();
 if(window.supabase){sb=supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:false,autoRefreshToken:false}});setStat('同期中…');sync()}
 else setStat('この端末に保存しています（通信できないため同期は後で行います）');
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+if('serviceWorker' in navigator){const had=!!navigator.serviceWorker.controller;navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{});navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had)location.reload()})}
 }
 </script>
 </body></html>
