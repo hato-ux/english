@@ -16,6 +16,7 @@
 :root{color-scheme:light dark;--bg:light-dark(#fbfaf6,#13161b);--card:light-dark(#fff,#1b1f26);--ink:light-dark(#18233a,#e7eaf0);--mut:light-dark(#646d7e,#9aa3b2);--line:light-dark(#e3dfd5,#2b313b);--red:light-dark(#cf2e2a,#ff6d60);--redbg:light-dark(#fdebe8,#3b201e);--blue:light-dark(#1e4ea6,#91b5ff);--soft:light-dark(#f3f1ea,#22272f)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
+body.dropping main{outline:3px dashed var(--red);outline-offset:-8px}
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Zen Kaku Gothic New","Hiragino Sans","Noto Sans JP",sans-serif;overflow-x:clip}
 button,input,select,textarea{font:inherit;color:inherit}
@@ -306,6 +307,7 @@ function analyze(t){
   return{rows,n,fm,mean,sd,med,hi:n?sorted[n-1]:0,lo:n?sorted[0]:0,items,low};
 }
 function resView(t){
+  try{loadXLSX().catch(()=>{})}catch(e){}
   const A=analyze(t),skip=t.st.length-A.n;
   if(!A.n)return `<h2>結果・分析</h2><p class="note">解答が入力された生徒がまだいません。②で入力すると、ここに集計が出ます。</p>`;
   const bins=Array(10).fill(0);A.rows.forEach(r=>bins[Math.min(9,Math.floor(r.g.total/A.fm*10))]++);
@@ -323,6 +325,8 @@ function resView(t){
   <div class="card"><b>設問分析</b><p class="note">識別度＝上位27%と下位27%の正答率の差。0.2未満は「できる生徒も間違えた／誰でも解けた」問題の可能性があります。</p>
   <div class="scroll"><table class="it stack num"><thead><tr><th>問</th><th>正答</th><th>正答率</th><th></th><th>識別度</th><th>主な誤答（人数）</th></tr></thead><tbody>
   ${A.items.map(x=>`<tr class="${A.low.includes(x.i)?'flag':''}"><td>${x.i+1}</td><td>${x.q.m?'<span class="wa">記述</span>':esc(x.q.a)}</td><td class="r">${Math.round(x.rate*100)}%</td><td><div class="bar"><span style="width:${x.rate*100}%"></span></div></td><td class="r">${x.disc==null?'—':x.disc.toFixed(2)}</td><td class="wa">${x.q.m?'平均 '+r1(x.rate*(+x.q.p||0))+'点':x.wrong.map(([k,c])=>esc(k)+'（'+c+'）').join('、')||'—'}</td></tr>`).join('')}</tbody></table></div></div>
+  <div class="card"><b>結果をファイルで保存</b><p class="note">成績一覧（問題別の得点・合計・順位・偏差値）、生徒ごとの解答（○×つき）、設問分析をまとめて保存します。採点データ自体はこのアプリに自動で保存されています。</p>
+  <div class="flex"><button class="btn pri" data-act="save" data-k="xlsx">Excelファイルで保存</button><button class="btn" data-act="save" data-k="csv">CSVで保存</button></div><p class="note" id="savemsg" style="margin:8px 0 0"></p></div>
   <div class="card"><b>Excelへ貼り付け</b><p class="note">コピーしてExcelやスプレッドシートのセルにそのまま貼り付けできます。</p>
   <div class="flex"><button class="btn pri" data-act="cp" data-w="st">成績一覧（問題別得点つき）をコピー</button><button class="btn" data-act="cp" data-w="it">設問分析をコピー</button></div>
   <textarea id="cpout" readonly hidden style="margin-top:10px;min-height:120px"></textarea></div>`;
@@ -340,7 +344,7 @@ const emsg=e=>({not_granted:'Claudeの利用が許可されなかったため読
 function impInner(t){
   const n=autoIdx(t).length;
   const head=`<b>写真・Excelから読み込む</b><p class="note">${imgOK?'答案の写真（1枚に1人分がおすすめ・複数枚可）をClaudeが読み取ります。':'写真の読み取りはClaude版（claude.aiで開く採点アプリ）で使えます。'}Excel・CSVはA列=番号、B列=氏名、C列以降=自動採点${n}問の解答（1セルにまとめても可）。取り込む前に確認できます。</p>
-  <div class="flex">${imgOK?'<label class="btn pri fbtn">写真を選ぶ<input type="file" id="fimg" accept="image/*" multiple></label>':''}<label class="btn fbtn">Excel・CSVを選ぶ<input type="file" id="fxls" accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"></label></div>`;
+  <div class="flex">${imgOK?'<label class="btn pri fbtn">写真を選ぶ<input type="file" id="fimg" accept="image/*,.heic,.heif" multiple></label>':''}<label class="btn fbtn">Excel・CSVを選ぶ<input type="file" id="fxls" multiple accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"></label></div>`;
   const busy=imp.busy?`<div class="flex"><span class="prog">${esc(imp.prog)}</span>${imp.ctl?'<button class="btn" data-act="impstop">中止</button>':''}</div>`:'';
   const msg=imp.msg?`<p class="msg">${esc(imp.msg)}</p>`:'';
   if(!imp.items.length)return head+busy+msg;
@@ -359,7 +363,7 @@ const photoOK=()=>IS_APP||(!!sampleFn&&imgOK);
 function kimpInner(){
   let h=`<b>正答・配点をファイルや写真から登録</b>
   <p class="note">Wordのテスト（解答ページ入り）、Excel・CSV（A列=問番号・B列=正答・C列=配点・D列=「記述」、C・D列は省略可。正答を1行や1列に並べただけでも可）、正答表の写真から読み取ります。反映する前に確認・修正できます。</p>
-  <div class="flex">${photoOK()?'<label class="btn pri fbtn">正答表の写真<input type="file" id="fkeyimg" accept="image/*"></label>':''}
+  <div class="flex">${photoOK()?'<label class="btn pri fbtn">正答表の写真（複数枚可）<input type="file" id="fkeyimg" accept="image/*,.heic,.heif" multiple></label>':''}
   <label class="btn fbtn">Word<input type="file" id="fkeydoc" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"></label>
   <label class="btn fbtn">Excel・CSV<input type="file" id="fkeyxls" accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"></label></div>`;
   if(!photoOK())h+=`<p class="note" style="margin-top:8px">写真の読み取りはClaudeアプリ・claude.ai内で開いたときに使えます。</p>`;
@@ -433,24 +437,34 @@ async function readKeySheet(f){
     finishKey(map,baseName(f),pts,man);
   }catch(e){kimp={msg:'ファイルを読み込めませんでした。.xlsx・.xls・.csv のいずれかを選んでください'};renderKimp()}
 }
-async function readKeyPhoto(f){
-  if(!f)return;kimp={busy:true,prog:'写真を読み取り中…（30秒ほどかかります）'};renderKimp();
+async function readKeyPhoto(files){
+  files=[...(files&&files.length!=null?files:[files])].filter(Boolean);if(!files.length)return;
+  const n=files.length;kimp={busy:true,prog:`正答表を読み取り中…（0/${n}枚）`};renderKimp();
+  const map=new Map(),pts={},man={},fails=[];let done=0;
+  const step=()=>{done++;if(kimp?.busy){kimp.prog=`正答表を読み取り中…（${done}/${n}枚）`;renderKimp()}};
   try{
     if(sampleFn&&imgOK){
-      const r=await sampleFn.json(`添付画像はテストの正答表（模範解答）です。問題ごとの正答と、書かれていれば配点を読み取ってください。
-- 問題番号の順に並べる。別解が併記されていれば "/" で区切る（例 "take/took"）。①②などの丸数字は数字（1,2）にする。
+      const P=`添付画像はテストの正答表（模範解答）の1ページです（複数ページのうちの1枚のこともあります）。このページにある問題ごとの正答と、書かれていれば配点を読み取ってください。
+- 印刷された問題番号を必ず確認して no に入れる。別解が併記されていれば "/" で区切る（例 "take/took"）。①②などの丸数字は数字（1,2）にする。
 - 記号・単語・短い語句の正答はそのまま a に入れる。文章で答える記述問題は a を "" にして m を true。
 - 配点が書かれていなければ p は null。
-出力は次の形のJSONだけ：{"questions":[{"no":1,"a":"3","p":2,"m":false}]}`,{images:[await toJpeg(f)],modelTier:'complex'});
-      const list=Array.isArray(r?.questions)?r.questions:[];const map=new Map(),pts={},man={};
-      list.forEach((q,i)=>{const n=parseInt(q.no)||i+1;if(q.m)man[n]=1;else map.set(n,String(q.a??'').trim());if(q.p!=null&&q.p!==''&&isFinite(+q.p))pts[n]=+q.p});
-      const qs=list.length?toQs(map,pts,man):null;
-      kimp=qs?{qs,name:baseName(f)}:{msg:'正答を見つけられませんでした。表全体が写るように撮り直してください。'};renderKimp();return;
+出力は次の形のJSONだけ：{"questions":[{"no":1,"a":"3","p":2,"m":false}]}`;
+      let next=0;
+      const worker=async()=>{while(next<n){const k=next++;
+        try{const r=await sampleFn.json(P,{images:[await toJpeg(files[k])],modelTier:'complex'});
+          const list=Array.isArray(r?.questions)?r.questions:[];if(!list.length)fails.push(k+1);
+          list.forEach((q,i)=>{const no=parseInt(q.no);if(!no)return;if(q.m)man[no]=1;else if(!map.has(no)||!map.get(no))map.set(no,String(q.a??'').trim());if(q.p!=null&&q.p!==''&&isFinite(+q.p))pts[no]=+q.p})}
+        catch(e){if(e&&/not_granted|sampling_disabled|rate_limited|session_expired/.test(e.code)){next=n;throw e}fails.push(k+1)}
+        step()}};
+      await Promise.all([worker(),worker()]);
+    }else{
+      const Tess=await loadTess();
+      for(let k=0;k<n;k++){const {data}=await Tess.recognize(await toJpeg(files[k]),'eng');const m=gridPairs(textGrid(data.text||''));if(!m.size)fails.push(k+1);m.forEach((a,no)=>{if(!map.has(no))map.set(no,a)});step()}
     }
-    const Tess=await loadTess();
-    const {data}=await Tess.recognize(await toJpeg(f),'eng',{logger:m=>{if(m.status==='recognizing text'&&kimp?.busy){kimp.prog=`写真を読み取り中…${Math.round(m.progress*100)}%`;renderKimp()}}});
-    finishKey(gridPairs(textGrid(data.text||'')),baseName(f));
-  }catch(e){kimp={msg:e&&e.code?emsg(e):'写真を読み取れませんでした。明るい場所で、表全体をまっすぐ撮ってください'};renderKimp()}
+    const qs=(map.size||Object.keys(man).length)?toQs(map,pts,man):null;
+    kimp=qs?{qs,name:baseName(files[0]),msg:fails.length?`${fails.sort((a,b)=>a-b).join('・')}枚目の写真からは正答を読み取れませんでした。`:''}:{msg:'正答を見つけられませんでした。表全体が写るように撮り直してください。'};
+  }catch(e){kimp={msg:e&&e.code?emsg(e):'写真を読み取れませんでした。明るい場所で、表全体をまっすぐ撮ってください'}}
+  renderKimp();
 }
 const renderKimp=()=>{const el=$('#kimp');if(el)el.innerHTML=kimpInner()};
 function toJpeg(f){return new Promise(res=>{const u=URL.createObjectURL(f),im=new Image();
@@ -514,6 +528,46 @@ async function readSheet(f){
   }catch(e){imp.msg='ファイルを読み込めませんでした。.xlsx・.xls・.csv のいずれかを選んでください'}
   imp.busy=false;imp.prog='';renderImp();
 }
+async function readSheets(fs){for(const f of fs)await readSheet(f)}
+const isImg=f=>/^image\//.test(f.type)||/\.(jpe?g|png|webp|gif|heic|heif)$/i.test(f.name);
+function routeFiles(fs,zone){
+  fs=[...fs];if(!fs.length)return;const imgs=fs.filter(isImg),docs=fs.filter(f=>/\.docx$/i.test(f.name)),xls=fs.filter(f=>/\.(xlsx|xls|csv)$/i.test(f.name));
+  if(zone==='key'||(!zone&&tab==='key')){if(imgs.length){if(photoOK())readKeyPhoto(imgs);else{kimp={msg:'写真の読み取りはClaudeアプリ・claude.ai内で開いたときに使えます'};renderKimp()}}else if(docs[0])readKeyDoc(docs[0]);else if(xls[0])readKeySheet(xls[0]);return}
+  if(tab!=='in'){tab='in';render()}
+  if(imgs.length){if(sampleFn&&imgOK)readPhotos(imgs);else{imp.msg='写真の読み取りはClaudeアプリ・claude.ai内で開いたときに使えます';renderImp()}}
+  if(xls.length)readSheets(xls);
+}
+document.addEventListener('dragover',e=>{if([...(e.dataTransfer?.types||[])].includes('Files')){e.preventDefault();document.body.classList.add('dropping')}});
+document.addEventListener('dragleave',e=>{if(!e.relatedTarget)document.body.classList.remove('dropping')});
+document.addEventListener('drop',e=>{if(!e.dataTransfer?.files?.length)return;e.preventDefault();document.body.classList.remove('dropping');
+  const z=e.target.closest&&e.target.closest('#kimp')?'key':e.target.closest&&e.target.closest('#imp')?'in':null;routeFiles(e.dataTransfer.files,z)});
+document.addEventListener('paste',e=>{const fs=[...(e.clipboardData?.files||[])];if(!fs.length)return;e.preventDefault();routeFiles(fs,null)});
+
+let dlApi=null;
+async function saveBlob(name,blob){
+  if(dlApi){await dlApi.save({filename:name,data:blob});return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);
+}
+async function saveResult(kind){
+  const t=T(),msg=s=>{const el=$('#savemsg');if(el)el.textContent=s};
+  const base=(t.name||'テスト').normalize('NFKC').replace(/[^\p{L}\p{N} ._-]+/gu,' ').replace(/\s+/g,' ').trim()+' 結果';
+  const toRows=s=>s.split('\n').map(r=>r.split('\t').map(v=>v!==''&&isFinite(v)&&!/^0\d/.test(v)?+v:v));
+  const st=toRows(tsv(t,'st')),it=toRows(tsv(t,'it'));
+  const ans=[['番号','氏名',...t.qs.map((_,i)=>'問'+(i+1))],...t.st.filter(taken).map(s=>{const g=grade(t,s);return[s.no,s.name,...g.marks.map(m=>m.man?(m.pts??''):(m.resp||'無回答')+(m.ok?' ○':' ×'))]})];
+  msg('保存の準備中…');
+  try{
+    if(kind==='csv'){const csv='﻿'+st.map(r=>r.map(v=>{v=String(v);return/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}).join(',')).join('\r\n');
+      await saveBlob(base+'.csv',new Blob([csv],{type:'text/csv'}))}
+    else{const X=await loadXLSX(),wb=X.utils.book_new();
+      const add=(rows,name,w)=>{const ws=X.utils.aoa_to_sheet(rows);ws['!cols']=rows[0].map((_,i)=>({wch:i===1?14:w}));X.utils.book_append_sheet(wb,ws,name)};
+      add(st,'成績一覧',6);add(ans,'解答',6);add(it,'設問分析',10);
+      const out=X.write(wb,{type:'array',bookType:'xlsx'});
+      await saveBlob(base+'.xlsx',new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}))}
+    msg('保存しました：'+base+(kind==='csv'?'.csv':'.xlsx'));
+  }catch(e){msg(e&&/cancel|declin|denied/i.test(String(e.code||e.message||''))?'保存をやめました':'保存できませんでした。もう一度お試しください')}
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-act=save]');if(b)saveResult(b.dataset.k)});
+if(window.claude&&typeof window.claude.use==='function')(async()=>{try{dlApi=await claude.use('downloads')}catch(e){}})();
 /* ---------- 操作 ---------- */
 function refreshRow(t,st,row,strip){
   const g=grade(t,st);row.querySelector('.sc').innerHTML=scoreHTML(t,st,g);
@@ -537,7 +591,7 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',e=>{
   const t=T(),id=e.target.id;
   if(/^f(img|xls|keyimg|keydoc|keyxls)$/.test(id)){const fs=[...e.target.files];e.target.value='';
-    if(id==='fimg')readPhotos(fs);else if(id==='fxls'){if(fs[0])readSheet(fs[0])}else if(id==='fkeyimg')readKeyPhoto(fs[0]);else if(id==='fkeydoc')readKeyDoc(fs[0]);else readKeySheet(fs[0]);return}
+    if(id==='fimg')readPhotos(fs);else if(id==='fxls'){readSheets(fs)}else if(id==='fkeyimg')readKeyPhoto(fs);else if(id==='fkeydoc')readKeyDoc(fs[0]);else readKeySheet(fs[0]);return}
   if(e.target.id==='tsel'){S.cur=e.target.value;lsSave();render()}
   if(e.target.id==='qn'){const n=Math.max(1,Math.min(200,+e.target.value||1));while(t.qs.length<n)t.qs.push({a:'',p:t.qs.at(-1)?.p??5,m:false});t.qs.length=n;save(t);render()}
 });
