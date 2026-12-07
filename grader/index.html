@@ -120,7 +120,8 @@ textarea{width:100%;min-height:70px}
 .rv.warn{background:var(--redbg);border-radius:8px;padding-inline:6px}
 .uns{grid-column:1/-1;color:var(--red);font-size:13px;margin:0;font-weight:700}
 .kchips{display:flex;flex-wrap:wrap;gap:4px;margin:10px 0}
-.kchips span{border:1px solid var(--line);border-radius:6px;padding:2px 8px;font-size:14px;background:var(--card)}
+.kchips span,.kchips label{border:1px solid var(--line);border-radius:6px;padding:2px 6px;font-size:14px;background:var(--card);display:inline-flex;gap:4px;align-items:center}
+.kchips input{width:4.6em;padding:4px 6px;font-size:16px}.kchips small{color:var(--mut);font-size:12px}
 .kchips b{color:var(--red);margin-right:4px}
 @media(max-width:600px){.rv{grid-template-columns:28px 56px 4em minmax(0,1fr)}.rv .ans{grid-column:1/-1;order:5}}
 details summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
@@ -352,15 +353,103 @@ function impInner(t){
   <div class="flex" style="margin-top:12px"><button class="btn pri" data-act="impadd">チェックした生徒を追加</button><button class="btn" data-act="impclr">破棄</button></div></div>`;
 }
 const renderImp=()=>{const el=$('#imp');if(el)el.innerHTML=impInner(T())};
+const IS_APP=/github\.io$/.test(location.hostname)||location.protocol==='file:';
+const photoOK=()=>IS_APP||(!!sampleFn&&imgOK);
 function kimpInner(){
-  if(!imgOK)return `<b>正答表の写真から読む</b><p class="note">写真の読み取りはClaude版で使えます。Excelの行をコピーして下の「まとめて入力」に貼り付けることもできます。</p>`;
-  let h=`<b>正答表の写真から読む</b><p class="note">模範解答や正答表の写真から、正答と配点を読み取ります。</p><label class="btn fbtn">正答表の写真を選ぶ<input type="file" id="fkey" accept="image/*"></label>`;
-  if(kimp?.busy)h+=`<div class="prog">読み取り中…（30秒ほどかかります）</div>`;
+  let h=`<b>正答・配点をファイルや写真から登録</b>
+  <p class="note">Wordのテスト（解答ページ入り）、Excel・CSV（A列=問番号・B列=正答・C列=配点・D列=「記述」、C・D列は省略可。正答を1行や1列に並べただけでも可）、正答表の写真から読み取ります。反映する前に確認・修正できます。</p>
+  <div class="flex">${photoOK()?'<label class="btn pri fbtn">正答表の写真<input type="file" id="fkeyimg" accept="image/*"></label>':''}
+  <label class="btn fbtn">Word<input type="file" id="fkeydoc" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"></label>
+  <label class="btn fbtn">Excel・CSV<input type="file" id="fkeyxls" accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"></label></div>`;
+  if(!photoOK())h+=`<p class="note" style="margin-top:8px">写真の読み取りはClaudeアプリ・claude.ai内で開いたときに使えます。</p>`;
+  if(kimp?.busy)h+=`<div class="prog">${esc(kimp.prog||'読み取り中…')}</div>`;
   if(kimp?.msg)h+=`<p class="msg">${esc(kimp.msg)}</p>`;
-  if(kimp?.qs)h+=`<p class="note" style="margin-top:12px">${kimp.qs.length}問を読み取りました。反映すると今の正答・配点を置き換えます（入力済みの生徒の解答は残ります）。</p>
-    <div class="kchips num">${kimp.qs.map((q,i)=>`<span><b>${i+1}</b>${q.m?'記述':esc(q.a||'？')}${q.p!=null?`（${esc(q.p)}点）`:''}</span>`).join('')}</div>
-    <div class="flex"><button class="btn pri" data-act="kapply">反映する</button><button class="btn" data-act="kclr">やめる</button></div>`;
+  if(kimp?.qs){const blank=kimp.qs.filter(q=>!q.m&&!q.a).length;
+    h+=`<p class="note" style="margin-top:12px"><b>${kimp.qs.length}問</b>を読み取りました${kimp.name?`（${esc(kimp.name)}）`:''}。${blank?`<b style="color:var(--red)">空欄${blank}問</b>を確認してください。`:''}枠の中は直接直せます。</p>
+    <div class="kchips num">${kimp.qs.map((q,i)=>`<label><b>${i+1}</b>${q.m?'記述':`<input data-kq="${i}" value="${esc(q.a)}" aria-label="問${i+1}の正答" autocapitalize="off" spellcheck="false">`}${q.p!=null?`<small>${esc(q.p)}点</small>`:''}</label>`).join('')}</div>
+    <div class="flex"><button class="btn pri" data-act="knew">新しいテストとして登録</button><button class="btn" data-act="kapply">今のテストに反映</button><button class="btn" data-act="kclr">やめる</button></div>
+    <p class="note" style="margin-top:6px">「今のテストに反映」は正答・配点を置き換えます（入力済みの生徒の解答は残ります）。</p>`}
   return h;
+}
+/* 番号と正答の組を表・テキストから取り出す */
+const labOf=s=>{const m=String(s).trim().match(/^(?:Q|問|No\.?)?\s*(\d{1,3})\s*[.．:：)）]?$/i);return m?+m[1]:null};
+const consec=cells=>{const v=cells.map(labOf);return v.length>=2&&v.every((x,i)=>x!=null&&(i===0||x===v[i-1]+1))};
+function gridPairs(g){
+  const map=new Map(),put=(n,a)=>{a=String(a??'').trim();if(n!=null&&n>0&&n<=300&&a&&!map.has(n))map.set(n,a)};
+  g.flat().forEach(c=>{const m=String(c).trim().match(/^(?:Q|問|No\.?)?\s*(\d{1,3})\s*[.．:：)）]\s*(\S.{0,40})$/i);if(m)put(+m[1],m[2])});
+  g.forEach((row,r)=>{const idx=row.map((_,i)=>i).filter(i=>String(row[i]).trim()!=='');
+    if(idx.length>=3&&consec(idx.map(i=>row[i]))&&g[r+1])idx.forEach(i=>put(labOf(row[i]),g[r+1][i]));
+    const c=idx.map(i=>row[i]);if(c.length>=4&&c.length%2===0&&consec(c.filter((_,k)=>k%2===0)))for(let k=0;k<c.length;k+=2)put(labOf(c[k]),c[k+1]);});
+  const w=Math.max(0,...g.map(r=>r.length));
+  for(let c=0;c+1<w;c++){const rows=g.map((r,i)=>i).filter(i=>labOf(g[i][c]??'')!=null);
+    if(rows.length>=3&&consec(rows.map(i=>g[i][c])))rows.forEach(i=>put(labOf(g[i][c]),g[i][c+1]))}
+  return map;
+}
+function mergeMaps(maps){const out=new Map();maps.sort((a,b)=>b.size-a.size).forEach(m=>m.forEach((a,n)=>{if(!out.has(n))out.set(n,a)}));return out}
+function toQs(map,pts,man){
+  const n=Math.max(0,...map.keys(),...Object.keys(man||{}).map(Number));if(!n)return null;
+  return Array.from({length:n},(_,i)=>{const m=!!(man&&man[i+1]),a=map.get(i+1)??'';return{a:m?'':String(a).normalize('NFKC').replace(/\s+/g,' ').trim(),p:pts&&pts[i+1]!=null?pts[i+1]:null,m}});
+}
+const textGrid=t=>String(t).normalize('NFKC').split(/\r?\n/).map(l=>l.replace(/[|｜\[\]]/g,' ').trim().split(/\s+/).filter(Boolean)).filter(r=>r.length);
+let zp=null,tp=null;
+const loadScript=(src,glob)=>new Promise((ok,ng)=>{if(window[glob])return ok(window[glob]);const s=document.createElement('script');s.src=src;s.onload=()=>window[glob]?ok(window[glob]):ng();s.onerror=ng;document.head.append(s)});
+const loadZip=()=>zp||(zp=loadScript('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js','JSZip').catch(e=>{zp=null;throw e}));
+const loadTess=()=>tp||(tp=loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js','Tesseract').catch(e=>{tp=null;throw e}));
+const baseName=f=>f.name.replace(/\.[^.]+$/,'');
+function finishKey(map,name,pts,man){
+  const qs=map&&map.size?toQs(map,pts,man):null;
+  kimp=qs?{qs,name}:{msg:'正答を見つけられませんでした。解答ページ（問番号と正答の表）が入っているか確認してください。'};renderKimp();
+}
+async function readKeyDoc(f){
+  if(!f)return;kimp={busy:true,prog:'Wordを読み込み中…'};renderKimp();
+  try{
+    const Z=await loadZip(),zip=await Z.loadAsync(await f.arrayBuffer()),xml=await zip.file('word/document.xml').async('string');
+    const d=new DOMParser().parseFromString(xml,'application/xml'),W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+    const txt=el=>[...el.getElementsByTagNameNS(W,'t')].map(t=>t.textContent).join('').normalize('NFKC').trim();
+    const kids=(el,tag)=>[...el.childNodes].filter(n=>n.localName===tag);
+    const tables=[...d.getElementsByTagNameNS(W,'tbl')].map(tb=>kids(tb,'tr').map(tr=>kids(tr,'tc').map(txt)));
+    const paras=[...d.getElementsByTagNameNS(W,'p')].filter(p=>!p.parentNode||p.parentNode.localName!=='tc').map(txt).filter(Boolean);
+    let maps=tables.map(gridPairs);const tbl=mergeMaps(maps);
+    const map=tbl.size>=5?tbl:mergeMaps([tbl,gridPairs(textGrid(paras.join('\n')))]);
+    const title=paras.find(p=>p.length<=40&&/考査|テスト|試験|小テスト|test/i.test(p))||'';
+    const suf=(f.name.match(/[_\-\s]([A-Za-z])\.docx$/i)||[])[1];
+    finishKey(map,(title||baseName(f))+(suf?' '+suf.toUpperCase():''));
+  }catch(e){kimp={msg:'Wordファイルを読み込めませんでした（.docxのみ対応。古い.docはWordで.docxに保存し直してください）'};renderKimp()}
+}
+async function readKeySheet(f){
+  if(!f)return;kimp={busy:true,prog:'ファイルを読み込み中…'};renderKimp();
+  try{
+    const X=await loadXLSX(),buf=await f.arrayBuffer();let wb;
+    if(/\.csv$/i.test(f.name)||f.type==='text/csv'){let s;try{s=new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch(e){s=new TextDecoder('shift_jis').decode(buf)}wb=X.read(s.replace(/^﻿/,''),{type:'string',raw:true})}
+    else wb=X.read(buf,{type:'array'});
+    const g=X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:'',raw:false}).map(r=>r.map(v=>String(v??'').normalize('NFKC').trim()));
+    const rows=g.filter(r=>labOf(r[0])!=null&&(r[1]!==''||/記述|手動/.test(r[3]||'')));
+    let map=new Map(),pts={},man={};
+    if(rows.length>=2&&consec(rows.map(r=>r[0]))){rows.forEach(r=>{const n=labOf(r[0]);
+      if(/記述|手動/.test(r[1])||/記述|手動|^(1|○|true)$/i.test(r[3]||''))man[n]=1;else map.set(n,r[1]);
+      if(r[2]!==''&&r[2]!=null&&isFinite(+r[2]))pts[n]=+r[2]})}
+    else{map=gridPairs(g);if(map.size<2){map=new Map();g.flat().filter(Boolean).filter(c=>!/正答|解答|答え|answer/i.test(c)).forEach((c,i)=>map.set(i+1,c))}}
+    finishKey(map,baseName(f),pts,man);
+  }catch(e){kimp={msg:'ファイルを読み込めませんでした。.xlsx・.xls・.csv のいずれかを選んでください'};renderKimp()}
+}
+async function readKeyPhoto(f){
+  if(!f)return;kimp={busy:true,prog:'写真を読み取り中…（30秒ほどかかります）'};renderKimp();
+  try{
+    if(sampleFn&&imgOK){
+      const r=await sampleFn.json(`添付画像はテストの正答表（模範解答）です。問題ごとの正答と、書かれていれば配点を読み取ってください。
+- 問題番号の順に並べる。別解が併記されていれば "/" で区切る（例 "take/took"）。①②などの丸数字は数字（1,2）にする。
+- 記号・単語・短い語句の正答はそのまま a に入れる。文章で答える記述問題は a を "" にして m を true。
+- 配点が書かれていなければ p は null。
+出力は次の形のJSONだけ：{"questions":[{"no":1,"a":"3","p":2,"m":false}]}`,{images:[await toJpeg(f)],modelTier:'complex'});
+      const list=Array.isArray(r?.questions)?r.questions:[];const map=new Map(),pts={},man={};
+      list.forEach((q,i)=>{const n=parseInt(q.no)||i+1;if(q.m)man[n]=1;else map.set(n,String(q.a??'').trim());if(q.p!=null&&q.p!==''&&isFinite(+q.p))pts[n]=+q.p});
+      const qs=list.length?toQs(map,pts,man):null;
+      kimp=qs?{qs,name:baseName(f)}:{msg:'正答を見つけられませんでした。表全体が写るように撮り直してください。'};renderKimp();return;
+    }
+    const Tess=await loadTess();
+    const {data}=await Tess.recognize(await toJpeg(f),'eng',{logger:m=>{if(m.status==='recognizing text'&&kimp?.busy){kimp.prog=`写真を読み取り中…${Math.round(m.progress*100)}%`;renderKimp()}}});
+    finishKey(gridPairs(textGrid(data.text||'')),baseName(f));
+  }catch(e){kimp={msg:e&&e.code?emsg(e):'写真を読み取れませんでした。明るい場所で、表全体をまっすぐ撮ってください'};renderKimp()}
 }
 const renderKimp=()=>{const el=$('#kimp');if(el)el.innerHTML=kimpInner()};
 function toJpeg(f){return new Promise(res=>{const u=URL.createObjectURL(f),im=new Image();
@@ -424,20 +513,6 @@ async function readSheet(f){
   }catch(e){imp.msg='ファイルを読み込めませんでした。.xlsx・.xls・.csv のいずれかを選んでください'}
   imp.busy=false;imp.prog='';renderImp();
 }
-async function readKeyPhoto(f){
-  if(!f||!sampleFn)return;kimp={busy:true};renderKimp();
-  try{
-    const r=await sampleFn.json(`添付画像はテストの正答表（模範解答）です。問題ごとの正答と、書かれていれば配点を読み取ってください。
-- 問題番号の順に並べる。別解が併記されていれば "/" で区切る（例 "take/took"）。
-- 記号・単語・短い語句の正答はそのまま a に入れる。文章で答える記述問題は a を "" にして m を true。
-- 配点が書かれていなければ p は null。
-出力は次の形のJSONだけ：{"questions":[{"no":1,"a":"3","p":2,"m":false}]}`,{images:[await toJpeg(f)],modelTier:'complex'});
-    const qs=(Array.isArray(r?.questions)?r.questions:[]).map(q=>({a:String(q.a??'').normalize('NFKC').trim(),p:q.p==null||q.p===''||!isFinite(+q.p)?null:+q.p,m:!!q.m}));
-    kimp=qs.length?{qs}:{msg:'正答を見つけられませんでした。表全体が写るように撮り直してください。'};
-  }catch(e){kimp={msg:emsg(e)}}
-  renderKimp();
-}
-
 /* ---------- 操作 ---------- */
 function refreshRow(t,st,row,strip){
   const g=grade(t,st);row.querySelector('.sc').innerHTML=scoreHTML(t,st,g);
@@ -445,6 +520,7 @@ function refreshRow(t,st,row,strip){
 }
 document.addEventListener('input',e=>{
   const el=e.target,t=T();
+  if(el.dataset.kq!=null&&kimp?.qs){kimp.qs[+el.dataset.kq].a=el.value;return}
   if(el.dataset.iv){const x=imp.items[+el.closest('[data-ix]').dataset.ix];if(x)x[el.dataset.iv]=el.type==='checkbox'?el.checked:el.value;return}
   if(el.id==='tname'){t.name=el.value;save(t);const o=$('#tsel').selectedOptions[0];if(o)o.textContent=el.value||'無題';return}
   const kr=el.closest('[data-q]');
@@ -459,8 +535,8 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('change',e=>{
   const t=T(),id=e.target.id;
-  if(id==='fimg'||id==='fxls'||id==='fkey'){const fs=[...e.target.files];e.target.value='';
-    if(id==='fimg')readPhotos(fs);else if(id==='fxls'){if(fs[0])readSheet(fs[0])}else readKeyPhoto(fs[0]);return}
+  if(/^f(img|xls|keyimg|keydoc|keyxls)$/.test(id)){const fs=[...e.target.files];e.target.value='';
+    if(id==='fimg')readPhotos(fs);else if(id==='fxls'){if(fs[0])readSheet(fs[0])}else if(id==='fkeyimg')readKeyPhoto(fs[0]);else if(id==='fkeydoc')readKeyDoc(fs[0]);else readKeySheet(fs[0]);return}
   if(e.target.id==='tsel'){S.cur=e.target.value;lsSave();render()}
   if(e.target.id==='qn'){const n=Math.max(1,Math.min(200,+e.target.value||1));while(t.qs.length<n)t.qs.push({a:'',p:t.qs.at(-1)?.p??5,m:false});t.qs.length=n;save(t);render()}
 });
@@ -510,6 +586,7 @@ document.addEventListener('click',e=>{
       else t.st.push({id:mkid(),no,name:x.name,ans:x.ans,man:{...x.man},ov:{}});c++});
     imp.imgs.forEach(u=>URL.revokeObjectURL(u));imp={items:[],imgs:[],busy:false,prog:'',msg:c+'人分を追加しました',ctl:null};save(t);render()}
   else if(a==='kapply'){const dp=t.qs.find(q=>!q.m)?.p??5;t.qs=kimp.qs.map(q=>({a:q.m?'':q.a,p:q.p??dp,m:q.m}));kimp=null;save(t);render()}
+  else if(a==='knew'){const L=kimp.qs.filter(q=>!q.m).length,dp=L&&Number.isInteger(100/L)?100/L:5;const n={id:mkid(),name:kimp.name||'新しいテスト',qs:kimp.qs.map(q=>({a:q.m?'':q.a,p:q.p??dp,m:q.m})),st:[]};S.tests.push(n);S.cur=n.id;kimp=null;save(n);render()}
   else if(a==='kclr'){kimp=null;renderKimp()}
   else if(a==='sort'){sortBy=b.dataset.s;render()}
   else if(a==='cp'){const txt=tsv(t,b.dataset.w),out=$('#cpout'),old=b.textContent;
