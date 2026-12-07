@@ -57,7 +57,7 @@ h2{font-size:22px;margin:0 0 6px;line-height:1.2}
     <button class="tb" data-act="new">＋ 新規</button>
     <button class="tb" data-act="dup">正答だけ複製</button>
     <button class="tb" data-act="del" id="delbtn">削除</button>
-    <button class="tb" data-act="logout">ログアウト</button>
+    <button class="tb" data-act="syncp">端末をつなぐ</button>
   </div>
   <div class="row" style="margin-top:8px"><input id="tname" class="tname" aria-label="テスト名" placeholder="テスト名"></div>
   <div class="stat"><span id="stat">読み込み中…</span> <span id="who"></span></div>
@@ -79,15 +79,16 @@ h2{font-size:22px;margin:0 0 6px;line-height:1.2}
 textarea{width:100%;min-height:70px}
 </style>
 <main id="main"></main>
-<div class="login" id="login" hidden><form class="lcard" id="lform">
+<div class="login" id="syncp" hidden><div class="lcard">
   <div class="lmark" aria-hidden="true"><span></span></div>
-  <h2>テスト採点</h2>
-  <p class="note" style="margin:0">ログインすると、携帯・iPad・パソコンで同じ採点データを使えます。データは本人だけが見られます。</p>
-  <label>メールアドレス<input type="email" id="lem" autocomplete="username" required></label>
-  <label>パスワード（6文字以上）<input type="password" id="lpw" autocomplete="current-password" minlength="6" required></label>
-  <div class="flex"><button class="btn pri" type="submit">ログイン</button><button class="btn" type="button" data-act="signup">新規登録</button></div>
+  <h2>端末をつなぐ</h2>
+  <p class="note" style="margin:0">この「合言葉」が同じ端末どうしで、採点データが自動で同期されます。ログインは不要です。合言葉を知っている人はデータを見られるので、生徒や他の人には教えないでください。</p>
+  <div><span class="note" style="margin:0">この端末の合言葉</span><div id="mycode" class="num" style="font-size:clamp(22px,6vw,30px);font-weight:900;letter-spacing:.06em;font-family:ui-monospace,Menlo,monospace"></div></div>
+  <div class="flex"><button class="btn pri" type="button" data-act="copycode">合言葉をコピー</button></div>
+  <label style="display:grid;gap:4px;font-weight:700;margin-top:8px">別の端末の合言葉を入れてつなぐ<input id="incode" placeholder="XXXX-XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>
+  <div class="flex"><button class="btn" type="button" data-act="joincode">つなぐ</button><button class="btn" type="button" data-act="closesync">閉じる</button></div>
   <p class="msg" id="lmsg" style="margin:0"></p>
-</form></div>
+</div></div>
 
 <style>
 .srow{border-top:1px solid var(--line);padding:12px 0}
@@ -204,31 +205,30 @@ const taken=st=>String(st.ans||'').trim()!==''||Object.values(st.man||{}).some(v
 /* ---------- 保存 ---------- */
 const setStat=s=>$('#stat').textContent=s;
 const SB_URL='https://uxwevkooivnepuzqzfdz.supabase.co',SB_KEY='sb_publishable_7Xb1Lv7dJNBYGE_ooFzzYw_dKfnzUAt';
-const OKMSG='同期済み（携帯・iPad・PCで共通）';
-let sb=null,user=null,dirty=new Set(),lastSync=0;
-const lsKey=()=>LS+'-'+(user?user.id:'guest');
+const OKMSG='同期済み（同じ合言葉の端末と共通）',CK='kg-grader-code';
+let sb=null,code='',dirty=new Set(),lastSync=0;
+const lsKey=()=>LS+'-app';
 function lsSave(){try{localStorage.setItem(lsKey(),JSON.stringify({tests:S.tests,cur:S.cur,dirty:[...dirty]}))}catch(e){}}
 function lsLoad(){S={tests:[],cur:null};dirty=new Set();try{const v=JSON.parse(localStorage.getItem(lsKey())||'null');if(v&&Array.isArray(v.tests)){S={tests:v.tests,cur:v.cur};dirty=new Set(v.dirty||[])}}catch(e){}}
 const offMsg=()=>navigator.onLine?'同期に失敗しました（この端末には保存済み・あとで自動で同期）':'オフライン：この端末に保存し、つながったら同期します';
 const timers={},chains={};
 function push(t){
-  const body=JSON.parse(JSON.stringify(t));
+  const body=JSON.parse(JSON.stringify(t)),c=code;
   chains[t.id]=(chains[t.id]||Promise.resolve()).then(async()=>{
-    const {error}=await sb.from('grader_tests').upsert({user_id:user.id,id:t.id,data:body,updated_at:new Date().toISOString()},{onConflict:'user_id,id'});
-    if(error)throw error;
-    const cur=S.tests.find(x=>x.id===t.id);if(!cur||(cur.upd||0)<=(body.upd||0)){dirty.delete(t.id);lsSave()}
+    const {error}=await sb.rpc('grader_push',{p_code:c,p_id:t.id,p_data:body});if(error)throw error;
+    const cur=S.tests.find(x=>x.id===t.id);if(c===code&&(!cur||(cur.upd||0)<=(body.upd||0))){dirty.delete(t.id);lsSave()}
     setStat(OKMSG)}).catch(()=>setStat(offMsg()));
 }
 function save(t){
-  t.upd=Date.now();delete t.sample;dirty.add(t.id);lsSave();if(!sb||!user)return;
+  t.upd=Date.now();delete t.sample;dirty.add(t.id);lsSave();if(!sb||!code)return;
   clearTimeout(timers[t.id]);setStat('保存中…');timers[t.id]=setTimeout(()=>push(t),700);
 }
-function remoteDel(id){dirty.delete(id);lsSave();if(sb&&user)sb.from('grader_tests').delete().eq('id',id).then(({error})=>{if(error)setStat(offMsg())})}
+function remoteDel(id){dirty.delete(id);lsSave();if(sb&&code)sb.rpc('grader_del',{p_code:code,p_id:id}).then(({error})=>{if(error)setStat(offMsg())})}
 async function sync(){
-  if(!sb||!user)return;lastSync=Date.now();
-  const {data,error}=await sb.from('grader_tests').select('id,data');
+  if(!sb||!code)return;lastSync=Date.now();
+  const {data,error}=await sb.rpc('grader_pull',{p_code:code});
   if(error){setStat(offMsg());return}
-  const remote=new Map(data.map(r=>[r.id,r.data])),out=[],pushes=[];
+  const remote=new Map((data||[]).map(r=>[r.id,r.data])),out=[],pushes=[];
   remote.forEach((r,id)=>{const l=S.tests.find(x=>x.id===id);if(l&&dirty.has(id)&&(l.upd||0)>=(r.upd||0)){out.push(l);pushes.push(l)}else out.push(r)});
   S.tests.forEach(l=>{if(!remote.has(l.id)&&dirty.has(l.id)){out.push(l);pushes.push(l)}});
   if(!out.length){const keep=S.tests.find(x=>x.sample);out.push(keep||sample())}
@@ -596,36 +596,33 @@ document.addEventListener('click',e=>{
 
 /* ---------- 起動 ---------- */
 const lmsg=s=>$('#lmsg').textContent=s;
-function showLogin(){$('#login').hidden=false;$('#who').textContent='';setTimeout(()=>$('#lem').focus(),50)}
-async function enter(u){
-  user=u;$('#login').hidden=true;$('#who').textContent='｜'+(u.email||'');
-  lsLoad();if(!S.tests.length){const s=sample();S.tests=[s];S.cur=s.id}
-  render();setStat('同期中…');await sync();
-}
-const jaErr=m=>/Invalid login/i.test(m)?'メールアドレスかパスワードが違います':/not confirmed/i.test(m)?'確認メールのリンクを押してからログインしてください':/already registered/i.test(m)?'このメールアドレスは登録済みです。ログインしてください':/Signups not allowed/i.test(m)?'新規登録が無効になっています（Supabaseの設定で有効にしてください）':/Password should be/i.test(m)?'パスワードは6文字以上にしてください':/fetch|network/i.test(m)?'通信できませんでした':'エラー：'+m;
-$('#lform').addEventListener('submit',async e=>{
-  e.preventDefault();if(!sb)return;lmsg('ログイン中…');
-  const {data,error}=await sb.auth.signInWithPassword({email:$('#lem').value.trim(),password:$('#lpw').value});
-  if(error){lmsg(jaErr(error.message));return}lmsg('');enter(data.user);
-});
+const fmtCode=s=>String(s||'').normalize('NFKC').toUpperCase().replace(/[^A-Z0-9]/g,'').replace(/(.{4})(?=.)/g,'$1-');
+function newCode(){const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',b=new Uint8Array(16);crypto.getRandomValues(b);return fmtCode([...b].map(x=>A[x%32]).join(''))}
+function openSync(){$('#mycode').textContent=code;$('#incode').value='';lmsg('');$('#syncp').hidden=false}
 document.addEventListener('click',async e=>{
-  const b=e.target.closest('[data-act=signup],[data-act=logout]');if(!b||!sb)return;
-  if(b.dataset.act==='logout'){await sb.auth.signOut().catch(()=>{});user=null;S={tests:[],cur:null};$('#main').innerHTML='';showLogin();return}
-  const em=$('#lem').value.trim(),pw=$('#lpw').value;
-  if(!em||pw.length<6){lmsg('メールアドレスと6文字以上のパスワードを入れてください');return}
-  lmsg('登録中…');
-  const {data,error}=await sb.auth.signUp({email:em,password:pw,options:{emailRedirectTo:location.href.split('#')[0]}});
-  if(error){lmsg(jaErr(error.message));return}
-  if(data.session){lmsg('');enter(data.user)}else lmsg('確認メールを送りました。メールのリンクを押してから、ここでログインしてください');
+  const b=e.target.closest('[data-act=syncp],[data-act=copycode],[data-act=joincode],[data-act=closesync]');if(!b)return;const a=b.dataset.act;
+  if(a==='syncp')openSync();
+  else if(a==='closesync')$('#syncp').hidden=true;
+  else if(a==='copycode'){try{await navigator.clipboard.writeText(code);lmsg('コピーしました。別の端末で「端末をつなぐ」に貼り付けてください')}catch(err){lmsg('コピーできませんでした。上の合言葉を書き写してください')}}
+  else if(a==='joincode'){const c=fmtCode($('#incode').value);
+    if(c.replace(/-/g,'').length!==16){lmsg('合言葉は16文字です（例: ABCD-EFGH-JKLM-NPQR）');return}
+    if(c===code){lmsg('この端末の合言葉と同じです');return}
+    lmsg('つないでいます…');
+    const {data,error}=await sb.rpc('grader_pull',{p_code:c});
+    if(error){lmsg('通信できませんでした。電波を確認してもう一度押してください');return}
+    if(!data||!data.length){lmsg('この合言葉のデータが見つかりません。入力を確認してください');return}
+    code=c;try{localStorage.setItem(CK,code)}catch(err){}
+    S.tests.forEach(t=>{if(!t.sample)dirty.add(t.id)});S.tests=S.tests.filter(t=>!t.sample);lsSave();
+    await sync();$('#mycode').textContent=code;lmsg('つながりました。この端末のテストも合わせて同期しました');}
 });
 window.addEventListener('online',()=>sync());
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&Date.now()-lastSync>15000)sync()});
-(async()=>{
-  if(!window.supabase){setStat('読み込みに失敗しました。通信を確認して開き直してください');return}
-  sb=supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true,storageKey:'kg-grader-auth'}});
-  const {data}=await sb.auth.getSession();
-  if(data.session)enter(data.session.user);else showLogin();
-})();
+lsLoad();if(!S.tests.length){const s=sample();S.tests=[s];S.cur=s.id}
+try{code=localStorage.getItem(CK)||''}catch(e){}
+if(!code){code=newCode();try{localStorage.setItem(CK,code)}catch(e){}}
+render();
+if(window.supabase){sb=supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:false,autoRefreshToken:false}});setStat('同期中…');sync()}
+else setStat('この端末に保存しています（通信できないため同期は後で行います）');
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 </script>
